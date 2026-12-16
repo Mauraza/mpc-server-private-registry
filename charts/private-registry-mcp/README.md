@@ -97,6 +97,7 @@ The command removes all the Kubernetes components associated with the chart, inc
 | `registry.existingSecret`   | Name of an existing Secret holding the registry password. Required.        | `""`    |
 | `registry.passwordKey`      | Key within `registry.existingSecret` that contains the password.           | `password` |
 | `registry.caSecret`         | Name of an existing Secret with a private CA certificate under `ca.crt`, added to the image's trust store. | `""`    |
+| `registry.allowInsecureURL` | Allow `registry.url` to use plaintext `http://`. Leave `false` unless the registry is only reachable over an unencrypted connection, since credentials are sent to it on every readiness check and tool call. | `false` |
 
 ### MCP authentication parameters
 

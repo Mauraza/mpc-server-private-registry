@@ -124,21 +124,21 @@ var readinessCache struct {
 // healthy, backing the Kubernetes readiness probe.
 func readyzHandler(w http.ResponseWriter, r *http.Request) {
 	readinessCache.mu.Lock()
-	if cached, ok := readinessCache.healthy, time.Now().Before(readinessCache.expires); ok {
-		readinessCache.mu.Unlock()
-		writeReadyStatus(w, cached)
+	defer readinessCache.mu.Unlock()
+
+	if time.Now().Before(readinessCache.expires) {
+		writeReadyStatus(w, readinessCache.healthy)
 		return
 	}
-	readinessCache.mu.Unlock()
 
-	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
+	// Use a context independent of the caller's so a disconnecting client
+	// can't cancel a check whose result is shared across all callers.
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 	healthy := checkPrivateRegistryHealth(ctx)
 
-	readinessCache.mu.Lock()
 	readinessCache.healthy = healthy
 	readinessCache.expires = time.Now().Add(readinessCacheTTL)
-	readinessCache.mu.Unlock()
 
 	writeReadyStatus(w, healthy)
 }
@@ -176,10 +176,12 @@ func privateRegistryAPIGet(ctx context.Context, path string, query url.Values, r
 	httpReq.SetBasicAuth(*privateRegistryUsername, *privateRegistryPassword)
 	httpReq.Header.Set("Accept", "application/json")
 
-	resp, err := newPrivateRegistryHTTPClient().Do(httpReq)
+	client := newPrivateRegistryHTTPClient()
+	resp, err := client.Do(httpReq)
 	if err != nil {
 		return fmt.Errorf("failed to call Harbor API: %w", err)
 	}
+	defer client.CloseIdleConnections()
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {

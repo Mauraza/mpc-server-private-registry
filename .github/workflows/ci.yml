@@ -24,3 +24,23 @@ jobs:
       - uses: azure/setup-helm@v4
       - run: helm lint charts/private-registry-mcp --set registry.url=https://registry.example --set registry.username=robot --set registry.existingSecret=registry-creds --set auth.existingSecret=mcp-auth
       - run: bash charts/private-registry-mcp/tests/render.sh
+
+  image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t private-registry-mcp:ci .
+      - run: docker run --rm private-registry-mcp:ci crane version
+      - name: Smoke-test /healthz
+        run: |
+          docker run -d --name mcp -p 8080:8080 private-registry-mcp:ci \
+            --host 0.0.0.0 --mcp-auth-token smoke-test-token
+          trap 'docker logs mcp; docker rm -f mcp' EXIT
+          for i in $(seq 1 10); do
+            if curl -fsS http://localhost:8080/healthz; then
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "server did not become healthy" >&2
+          exit 1

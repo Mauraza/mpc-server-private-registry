@@ -17,6 +17,7 @@ grep -q 'name: "registry-creds"' <<<"$default"
 grep -q 'name: "mcp-auth"' <<<"$default"
 grep -q 'path: /readyz' <<<"$default"
 grep -q 'path: /healthz' <<<"$default"
+grep -q 'timeoutSeconds: 5' <<<"$default"
 grep -q 'cpu: 50m' <<<"$default"
 grep -q 'memory: 256Mi' <<<"$default"
 if grep -q '^kind: Ingress$' <<<"$default"; then
@@ -44,4 +45,30 @@ if helm template test "$chart" >/dev/null 2>&1; then
   echo "missing required registry settings were accepted" >&2
   exit 1
 fi
+
+if helm template test "$chart" \
+  --set registry.url=http://registry.example \
+  --set registry.username=robot \
+  --set registry.existingSecret=registry-creds \
+  --set auth.existingSecret=mcp-auth >/dev/null 2>&1; then
+  echo "plaintext registry.url was accepted without an opt-in" >&2
+  exit 1
+fi
+insecure="$(helm template test "$chart" \
+  --set registry.url=http://registry.example \
+  --set registry.username=robot \
+  --set registry.existingSecret=registry-creds \
+  --set auth.existingSecret=mcp-auth \
+  --set registry.allowInsecureURL=true)"
+grep -q 'value: "http://registry.example"' <<<"$insecure"
+
+if helm template 1-mcp "$chart" "${values[@]}" >/dev/null 2>&1; then
+  echo "release name starting with a digit was accepted" >&2
+  exit 1
+fi
+if helm template team.mcp "$chart" "${values[@]}" >/dev/null 2>&1; then
+  echo "release name containing a dot was accepted" >&2
+  exit 1
+fi
+
 echo "Helm rendering tests passed"
