@@ -122,23 +122,16 @@ var readinessCache struct {
 
 // readyzHandler reports whether the Private Registry is reachable and
 // healthy, backing the Kubernetes readiness probe.
-func readyzHandler(w http.ResponseWriter, r *http.Request) {
+func readyzHandler(w http.ResponseWriter, _ *http.Request) {
 	readinessCache.mu.Lock()
-	defer readinessCache.mu.Unlock()
-
-	if time.Now().Before(readinessCache.expires) {
-		writeReadyStatus(w, readinessCache.healthy)
-		return
+	if !time.Now().Before(readinessCache.expires) {
+		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		readinessCache.healthy = checkPrivateRegistryHealth(ctx)
+		cancel()
+		readinessCache.expires = time.Now().Add(readinessCacheTTL)
 	}
-
-	// Use a context independent of the caller's so a disconnecting client
-	// can't cancel a check whose result is shared across all callers.
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-	defer cancel()
-	healthy := checkPrivateRegistryHealth(ctx)
-
-	readinessCache.healthy = healthy
-	readinessCache.expires = time.Now().Add(readinessCacheTTL)
+	healthy := readinessCache.healthy
+	readinessCache.mu.Unlock()
 
 	writeReadyStatus(w, healthy)
 }
