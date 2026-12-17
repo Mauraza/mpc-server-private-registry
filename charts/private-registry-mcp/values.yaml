@@ -1,0 +1,40 @@
+image:
+  repository: private-registry-mcp
+  tag: local
+  pullPolicy: IfNotPresent
+imagePullSecrets: []
+
+registry:
+  url: ""
+  username: ""
+  existingSecret: ""
+  passwordKey: password
+  # Optional Secret containing a CA certificate under the ca.crt key.
+  caSecret: ""
+  # Allow registry.url to use plaintext http://. Leave false unless the
+  # registry is only reachable over an unencrypted connection, since
+  # credentials are sent to it on every readiness check and tool call.
+  allowInsecureURL: false
+
+auth:
+  existingSecret: ""
+  tokenKey: token
+
+# Optional dockerconfigjson Secret for crane's upstream registry authentication.
+crane:
+  existingSecret: ""
+
+ingress:
+  enabled: false
+  className: ""
+  host: ""
+  tlsSecret: ""
+  annotations: {}
+
+resources:
+  requests:
+    cpu: 50m
+    memory: 64Mi
+  limits:
+    cpu: 500m
+    memory: 256Mi
