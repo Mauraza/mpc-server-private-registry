@@ -9,6 +9,8 @@ import (
 	"net/http/httptest"
 	"os"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -446,4 +448,80 @@ func TestNewHTTPHandlerProbesBypassAuth(t *testing.T) {
 			t.Fatalf("status = %d, want %d", recorder.Code, http.StatusUnauthorized)
 		}
 	})
+}
+
+func TestReadyzHandlerCallerDisconnect(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		fmt.Fprint(w, `{"status":"healthy"}`)
+	}))
+	defer server.Close()
+
+	oldURL, oldPassword := *privateRegistryURL, *privateRegistryPassword
+	*privateRegistryURL = server.URL
+	*privateRegistryPassword = "test-password"
+	defer func() {
+		*privateRegistryURL, *privateRegistryPassword = oldURL, oldPassword
+	}()
+	resetReadinessCache()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel() // Canceled caller context simulates a client disconnecting.
+	req := httptest.NewRequest(http.MethodGet, "/readyz", nil).WithContext(ctx)
+	recorder := httptest.NewRecorder()
+
+	readyzHandler(recorder, req)
+
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("status = %d, want %d", recorder.Code, http.StatusOK)
+	}
+
+	readinessCache.mu.Lock()
+	healthy := readinessCache.healthy
+	readinessCache.mu.Unlock()
+	if !healthy {
+		t.Fatal("expected readiness cache to be healthy despite canceled caller context")
+	}
+}
+
+func TestReadyzHandlerSerializesConcurrentRefresh(t *testing.T) {
+	var backendCalls atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		backendCalls.Add(1)
+		time.Sleep(50 * time.Millisecond)
+		w.WriteHeader(http.StatusOK)
+		fmt.Fprint(w, `{"status":"healthy"}`)
+	}))
+	defer server.Close()
+
+	oldURL, oldPassword := *privateRegistryURL, *privateRegistryPassword
+	*privateRegistryURL = server.URL
+	*privateRegistryPassword = "test-password"
+	defer func() {
+		*privateRegistryURL, *privateRegistryPassword = oldURL, oldPassword
+	}()
+	resetReadinessCache()
+
+	const concurrent = 5
+	var wg sync.WaitGroup
+	wg.Add(concurrent)
+	recorders := make([]*httptest.ResponseRecorder, concurrent)
+	for i := 0; i < concurrent; i++ {
+		recorders[i] = httptest.NewRecorder()
+		go func(rec *httptest.ResponseRecorder) {
+			defer wg.Done()
+			req := httptest.NewRequest(http.MethodGet, "/readyz", nil)
+			readyzHandler(rec, req)
+		}(recorders[i])
+	}
+	wg.Wait()
+
+	for i, rec := range recorders {
+		if rec.Code != http.StatusOK {
+			t.Fatalf("recorder %d status = %d, want %d", i, rec.Code, http.StatusOK)
+		}
+	}
+	if calls := backendCalls.Load(); calls != 1 {
+		t.Fatalf("backend called %d times, want 1", calls)
+	}
 }

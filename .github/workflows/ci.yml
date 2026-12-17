@@ -30,7 +30,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: docker build -t private-registry-mcp:ci .
-      - run: docker run --rm private-registry-mcp:ci crane version
+      - run: docker run --rm --entrypoint crane private-registry-mcp:ci version
+      - run: test "$(docker run --rm --entrypoint id private-registry-mcp:ci -u)" = "65532"
       - name: Smoke-test /healthz
         run: |
           docker run -d --name mcp -p 8080:8080 private-registry-mcp:ci \

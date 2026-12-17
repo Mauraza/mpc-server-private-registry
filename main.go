@@ -177,11 +177,12 @@ func privateRegistryAPIGet(ctx context.Context, path string, query url.Values, r
 	httpReq.Header.Set("Accept", "application/json")
 
 	client := newPrivateRegistryHTTPClient()
+	defer client.CloseIdleConnections()
+
 	resp, err := client.Do(httpReq)
 	if err != nil {
 		return fmt.Errorf("failed to call Harbor API: %w", err)
 	}
-	defer client.CloseIdleConnections()
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
