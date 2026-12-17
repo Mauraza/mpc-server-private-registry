@@ -525,3 +525,48 @@ func TestReadyzHandlerSerializesConcurrentRefresh(t *testing.T) {
 		t.Fatalf("backend called %d times, want 1", calls)
 	}
 }
+
+func TestPrivateRegistryHTTPClientBlocksHTTPSToHTTPRedirect(t *testing.T) {
+	httpServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer httpServer.Close()
+
+	httpsServer := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, httpServer.URL, http.StatusFound)
+	}))
+	defer httpsServer.Close()
+
+	original := *insecureSkipTLSVerify
+	*insecureSkipTLSVerify = true
+	defer func() {
+		*insecureSkipTLSVerify = original
+	}()
+
+	client := newPrivateRegistryHTTPClient()
+	_, err := client.Get(httpsServer.URL)
+	if err == nil || !strings.Contains(err.Error(), "refusing redirect from HTTPS to plaintext HTTP") {
+		t.Fatalf("expected HTTPS to HTTP redirect error, got: %v", err)
+	}
+}
+
+func TestPrivateRegistryHTTPClientPreservesRedirectLimit(t *testing.T) {
+	var server *httptest.Server
+	server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, server.URL, http.StatusFound)
+	}))
+	defer server.Close()
+
+	client := newPrivateRegistryHTTPClient()
+	_, err := client.Get(server.URL)
+	if err == nil || !strings.Contains(err.Error(), "stopped after 10 redirects") {
+		t.Fatalf("expected 10 redirect limit error, got: %v", err)
+	}
+}
+
+func TestNewHTTPServerSetsReadHeaderTimeout(t *testing.T) {
+	srv := newHTTPServer(":8080", nil)
+	if srv.ReadHeaderTimeout <= 0 {
+		t.Fatalf("ReadHeaderTimeout = %v, want > 0", srv.ReadHeaderTimeout)
+	}
+}

@@ -9,6 +9,7 @@ import (
 	"crypto/subtle"
 	"crypto/tls"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -44,6 +45,8 @@ var (
 
 // newPrivateRegistryHTTPClient builds an HTTP client configured to talk to the
 // Private Registry instance. TLS certificate verification is enabled by default.
+// Redirects from HTTPS to plaintext HTTP are blocked to prevent credentials
+// from being sent unencrypted, while preserving Go's default 10-redirect limit.
 func newPrivateRegistryHTTPClient() *http.Client {
 	return &http.Client{
 		Transport: &http.Transport{
@@ -51,6 +54,15 @@ func newPrivateRegistryHTTPClient() *http.Client {
 			TLSClientConfig: &tls.Config{
 				InsecureSkipVerify: *insecureSkipTLSVerify, //nolint:gosec // Explicitly controlled by the insecure-skip-tls-verify flag.
 			},
+		},
+		CheckRedirect: func(req *http.Request, via []*http.Request) error {
+			if len(via) >= 10 {
+				return errors.New("stopped after 10 redirects")
+			}
+			if len(via) > 0 && via[len(via)-1].URL.Scheme == "https" && req.URL.Scheme == "http" {
+				return fmt.Errorf("refusing redirect from HTTPS to plaintext HTTP: %s", req.URL)
+			}
+			return nil
 		},
 	}
 }
@@ -2478,7 +2490,18 @@ func main() {
 	}
 
 	log.Printf("MCP servers serving at %s", addr)
-	log.Fatal(http.ListenAndServe(addr, newHTTPHandler(privateRegistryServer, authToken)))
+	log.Fatal(newHTTPServer(addr, newHTTPHandler(privateRegistryServer, authToken)).ListenAndServe())
+}
+
+// newHTTPServer creates an http.Server configured with a bounded ReadHeaderTimeout
+// to protect against Slowloris attacks when exposed on the pod network, without
+// setting response write timeouts that would disrupt long-running MCP streams.
+func newHTTPServer(addr string, handler http.Handler) *http.Server {
+	return &http.Server{
+		Addr:              addr,
+		Handler:           handler,
+		ReadHeaderTimeout: 10 * time.Second,
+	}
 }
 
 // newHTTPHandler builds the top-level HTTP routing: the MCP endpoint (guarded

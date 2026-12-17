@@ -38,7 +38,10 @@ spec:
               containerPort: 8080
           env:
             {{- $registryURL := required "registry.url is required" .Values.registry.url }}
-            {{- if and (not (hasPrefix "https://" $registryURL)) (not .Values.registry.allowInsecureURL) }}
+            {{- if not (kindIs "bool" .Values.registry.allowInsecureURL) }}
+            {{- fail (printf "registry.allowInsecureURL must be a boolean (true or false), got %T (%v)" .Values.registry.allowInsecureURL .Values.registry.allowInsecureURL) }}
+            {{- end }}
+            {{- if and (not (hasPrefix "https://" $registryURL)) (not (eq .Values.registry.allowInsecureURL true)) }}
             {{- fail (printf "registry.url %q must begin with https://; Secret-backed credentials would be sent unencrypted. Use an https:// URL, or set registry.allowInsecureURL=true to opt in." $registryURL) }}
             {{- end }}
             - name: PRIVATE_REGISTRY_URL

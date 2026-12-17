@@ -62,6 +62,24 @@ if helm template test "$chart" \
   echo "non-https registry.url was accepted without an opt-in" >&2
   exit 1
 fi
+if helm template test "$chart" \
+  --set registry.url=http://registry.example \
+  --set registry.username=robot \
+  --set registry.existingSecret=registry-creds \
+  --set auth.existingSecret=mcp-auth \
+  --set-string registry.allowInsecureURL=false >/dev/null 2>&1; then
+  echo "quoted string false for allowInsecureURL was accepted" >&2
+  exit 1
+fi
+if helm template test "$chart" \
+  --set registry.url=http://registry.example \
+  --set registry.username=robot \
+  --set registry.existingSecret=registry-creds \
+  --set auth.existingSecret=mcp-auth \
+  --set-string registry.allowInsecureURL=true >/dev/null 2>&1; then
+  echo "quoted string true for allowInsecureURL was accepted" >&2
+  exit 1
+fi
 insecure="$(helm template test "$chart" \
   --set registry.url=http://registry.example \
   --set registry.username=robot \
